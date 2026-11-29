@@ -1,0 +1,489 @@
+/* 
+  =========================================
+  STUDENT INFO
+  =========================================
+  Name: Isabelle OKeeffe
+  Student Number: 21731981
+  
+  =========================================
+  CREDITS & SOURCES
+  =========================================
+  - Platform & Base Structure: Ancient Brain "Recognise any image" demo and ml5 notes: https://humphryscomputing.com/ca318/practical.html, https://humphryscomputing.com/Notes/ref.ai.js.html#ml5 
+  - Model: CLIP ViT-B/32 (OpenAI) — https://github.com/openai/CLIP
+  - Model Weights: Xenova/clip-vit-base-patch32 on Hugging Face — https://huggingface.co/Xenova/clip-vit-base-patch32
+  - Library: Transformers.js (v3.0.2) — https://github.com/huggingface/transformers.js
+  - Tutorials/Docs: Transformers.js Zero-Shot Image Classification Docs — https://huggingface.co/docs/transformers.js
+  - Example Image: Unsplash (Jamie Street) — https://images.unsplash.com/photo-1543466835-00a7907e9de1
+  - Research: CLIP Paper (Radford et al., 2021) — https://arxiv.org/abs/2103.00020
+  - Prompt ensembling reference (IEEE): https://ieeexplore.ieee.org/document/11134497 ; WACV 2025 GPE paper: https://www.computer.org/csdl/proceedings-article/wacv/2025/108300f557/25KnuWTRFsc
+*/
+
+// Webpage (Module) (r1) API
+const html = `
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      color: #e2e8f0;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 32px;
+      max-width: 680px;
+      width: 100%;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    h1 {
+      font-size: 24px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      background: linear-gradient(90deg, #60a5fa, #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .subtitle {
+      color: #94a3b8;
+      font-size: 14px;
+      margin-bottom: 24px;
+      line-height: 1.5;
+    }
+    .drop-zone {
+      border: 2px dashed #475569;
+      border-radius: 12px;
+      padding: 32px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-bottom: 16px;
+    }
+    .drop-zone:hover {
+      border-color: #60a5fa;
+      background: rgba(96,165,250,0.05);
+    }
+    .drop-zone.has-image {
+      padding: 0;
+      border-style: solid;
+      border-color: #334155;
+    }
+    .drop-zone p { color: #94a3b8; font-size: 14px; }
+    #preview { max-width: 100%; max-height: 320px; border-radius: 10px; display: block; margin: 0 auto; }
+    .label-input {
+      width: 100%;
+      padding: 12px 16px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      color: #e2e8f0;
+      font-size: 15px;
+      margin-bottom: 16px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .label-input:focus { border-color: #60a5fa; }
+    .label-input::placeholder { color: #64748b; }
+    button {
+      padding: 14px;
+      background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+      border: none;
+      border-radius: 10px;
+      color: white;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    button:hover:not(:disabled) { opacity: 0.9; }
+    button:active:not(:disabled) { transform: scale(0.98); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-row { display: flex; gap: 10px; }
+    .btn-row #classify { flex: 2; }
+    .btn-row .secondary { flex: 1; }
+    button.secondary {
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: #e2e8f0;
+    }
+    button.secondary:hover:not(:disabled) { border-color: #60a5fa; }
+    #status {
+      margin: 16px 0;
+      font-size: 13px;
+      color: #94a3b8;
+      text-align: center;
+      min-height: 18px;
+    }
+    .progress-bar {
+      width: 100%;
+      height: 6px;
+      background: #0f172a;
+      border-radius: 3px;
+      overflow: hidden;
+      margin: 12px 0;
+      display: none;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+      width: 0%;
+      transition: width 0.3s;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      color: #94a3b8;
+      cursor: pointer;
+      user-select: none;
+    }
+    .toggle-row input { cursor: pointer; }
+    #results { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
+    .result-item {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 12px 16px;
+      position: relative;
+      overflow: hidden;
+    }
+    .result-bar {
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      background: linear-gradient(90deg, rgba(59,130,246,0.35), rgba(139,92,246,0.35));
+      transition: width 0.5s ease;
+      z-index: 0;
+    }
+    .result-content {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .result-label { font-weight: 500; font-size: 15px; }
+    .result-score { font-weight: 600; color: #60a5fa; font-size: 15px; }
+    .raw-scores {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #334155;
+      font-size: 12px;
+      color: #94a3b8;
+      position: relative;
+      z-index: 1;
+    }
+    .raw-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 2px 0;
+    }
+    .raw-prompt { font-style: italic; }
+    .raw-val { color: #60a5fa; }
+    .meta {
+      margin-top: 16px;
+      padding: 10px 14px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #94a3b8;
+      display: none;
+    }
+    .meta.visible { display: block; }
+  </style>
+  <div class="card">
+    <h1>Zero-Shot Image Classifier</h1>
+    <p class="subtitle">Upload any image and type your own categories. CLIP ranks them using prompt ensembling—no training needed.</p>
+    
+    <div class="drop-zone" id="dropZone">
+      <img id="preview" style="display:none;">
+      <p id="dropText">Click to upload an image</p>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" style="display:none;">
+    
+    <input type="text" class="label-input" id="labels" placeholder="Enter categories, comma-separated">
+    <label class="toggle-row">
+      <input type="checkbox" id="showRaw">
+      Show raw per-prompt scores
+    </label>
+    <div class="btn-row">
+      <button id="classify" disabled>Classify Image</button>
+      <button id="clear" class="secondary" disabled>Clear</button>
+      <button id="example" class="secondary">Load Example</button>
+    </div>
+    
+    <div class="progress-bar" id="progressBar">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <div id="status">Loading CLIP model... (first run only)</div>
+    <div class="meta" id="meta"></div>
+    <div id="results"></div>
+  </div>
+`;
+
+document.body.innerHTML = html;
+
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2';
+
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+
+// ==========================================
+// 1. SETUP & CONSTANTS
+// ==========================================
+
+const fileInput = document.getElementById('fileInput');
+const dropZone = document.getElementById('dropZone');
+const dropText = document.getElementById('dropText');
+const preview = document.getElementById('preview');
+const labelsInput = document.getElementById('labels');
+const classifyBtn = document.getElementById('classify');
+const statusEl = document.getElementById('status');
+const resultsEl = document.getElementById('results');
+const progressBar = document.getElementById('progressBar');
+const progressFill = document.getElementById('progressFill');
+const metaEl = document.getElementById('meta');
+const showRawEl = document.getElementById('showRaw');
+const clearBtn = document.getElementById('clear');
+const exampleBtn = document.getElementById('example');
+
+let classifier;
+let currentImageUrl = null;
+let loadStartTime = Date.now();
+let loadEndTime = null;
+let lastRawOutput = null;
+let lastBuckets = null;
+
+const TEMPLATES = [
+  "a photo of a {}",
+  "a photo of the {}",
+  "a blurry photo of a {}",
+  "a close-up photo of a {}"
+];
+// ==========================================
+// 2. MODEL LOADING
+// ==========================================
+pipeline('zero-shot-image-classification', 'Xenova/clip-vit-base-patch32', {
+  progress_callback: (p) => {
+    if (p.status === 'progress') {
+      progressBar.style.display = 'block';
+        // Use nullish coalescing (?? 0) because p.progress is undefined 
+        // when the download reaches the 'done' status, which previously broke the UI.
+      const pct = Math.round(p.progress ?? 0);
+      progressFill.style.width = pct + '%';
+      statusEl.textContent = `Downloading model: ${pct}%`;
+    }
+  }
+}).then(pipe => {
+  classifier = pipe;
+  loadEndTime = Date.now();
+  progressBar.style.display = 'none';
+  statusEl.textContent = 'Model ready. Upload an image or use the example.';
+  classifyBtn.disabled = false;
+  
+  // Auto-load the example on first run so it's ready to go
+  loadExample();
+}).catch(err => {
+  statusEl.textContent = 'Error loading model: ' + err.message;
+});
+// ==========================================
+// 3. IMAGE HANDLING (UPLOAD & CLEAR)
+// ==========================================
+function handleFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+  currentImageUrl = URL.createObjectURL(file);
+  preview.src = currentImageUrl;
+  preview.style.display = 'block';
+  dropText.style.display = 'none';
+  dropZone.classList.add('has-image');
+  resultsEl.innerHTML = '';
+  metaEl.classList.remove('visible');
+  lastRawOutput = null;
+  lastBuckets = null;
+  clearBtn.disabled = false;
+}
+
+function loadExample() {
+  // Load a CORS-friendly image from Unsplash (a cute dog)
+  const exampleUrl = "https://images.unsplash.com/photo-1543466835-00a7907e9de1?q=80&w=800&auto=format&fit=crop";
+  
+  if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+  currentImageUrl = exampleUrl; // For the example, this just uses the URL directly
+  
+  preview.src = exampleUrl;
+  preview.style.display = 'block';
+  dropText.style.display = 'none';
+  dropZone.classList.add('has-image');
+  
+  labelsInput.value = "dog, cat, car, tree";
+  
+  resultsEl.innerHTML = '';
+  metaEl.classList.remove('visible');
+  lastRawOutput = null;
+  lastBuckets = null;
+  
+  clearBtn.disabled = false;
+  classifyBtn.disabled = false;
+}
+
+function renderResults() {
+  if (!lastRawOutput) return;
+  const showRaw = showRawEl.checked;
+
+  resultsEl.innerHTML = lastRawOutput.map(item => {
+    const pct = (item.score * 100).toFixed(1);
+    let rawHtml = '';
+    if (showRaw && lastBuckets && lastBuckets[item.label]) {
+      rawHtml = `<div class="raw-scores">${
+        lastBuckets[item.label].map(r =>
+          `<div class="raw-row">
+            <span class="raw-prompt">${r.prompt}</span>
+            <span class="raw-val">${(r.score * 100).toFixed(1)}%</span>
+          </div>`
+        ).join('')
+      }</div>`;
+    }
+    return `<div class="result-item">
+      <div class="result-bar" style="width:${pct}%"></div>
+      <div class="result-content">
+        <span class="result-label">${item.label}</span>
+        <span class="result-score">${pct}%</span>
+      </div>
+      ${rawHtml}
+    </div>`;
+  }).join('');
+}
+
+showRawEl.addEventListener('change', renderResults);
+
+function clearAll() {
+    // Prevent memory leaks: revoke the blob URL created by URL.createObjectURL() 
+    // so the browser can free the image data from memory.
+  if (currentImageUrl && currentImageUrl.startsWith('blob:')) {
+    URL.revokeObjectURL(currentImageUrl);
+  }
+  currentImageUrl = null;
+  preview.src = '';
+  preview.style.display = 'none';
+  dropText.style.display = 'block';
+  dropZone.classList.remove('has-image');
+  fileInput.value = '';
+  resultsEl.innerHTML = '';
+  metaEl.classList.remove('visible');
+  lastRawOutput = null;
+  lastBuckets = null;
+  showRawEl.checked = false;
+  clearBtn.disabled = true;
+  labelsInput.value = '';
+  statusEl.textContent = classifier ? 'Model ready. Upload an image or use the example.' : 'Loading CLIP model... (first run only)';
+}
+
+clearBtn.addEventListener('click', clearAll);
+exampleBtn.addEventListener('click', loadExample);
+// ==========================================
+// 4. EVENT LISTENERS
+// ==========================================
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => handleFile(fileInput.files[0]));
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = '#60a5fa'; });
+dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#475569'; });
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.style.borderColor = '#475569';
+  handleFile(e.dataTransfer.files[0]);
+});
+// ==========================================
+// 5. CORE CLASSIFICATION LOGIC
+// ==========================================
+classifyBtn.addEventListener('click', async () => {
+  if (!currentImageUrl || !classifier) return;
+
+  const rawLabels = labelsInput.value.split(',').map(s => s.trim()).filter(Boolean);
+  if (rawLabels.length < 2) {
+    statusEl.textContent = 'Please enter at least 2 categories.';
+    return;
+  }
+
+  classifyBtn.disabled = true;
+  clearBtn.disabled = true;
+  statusEl.textContent = 'Classifying...';
+  resultsEl.innerHTML = '';
+  metaEl.classList.remove('visible');
+  lastRawOutput = null;
+  lastBuckets = null;
+
+// --- PROMPT ENSEMBLING ---
+// Instead of just asking "is this a dog?", generate 4 different phrasing templates 
+// for every label. This mimics the techniques from the original CLIP paper to make 
+// the zero-shot classification much more robust.
+  try {
+    const prompts = [];
+    const promptMeta = {};
+    rawLabels.forEach(label => {
+      TEMPLATES.forEach(t => {
+        const p = t.replace('{}', label);
+        prompts.push(p);
+        promptMeta[p] = { label, template: t };
+      });
+    });
+
+    const inferStart = Date.now();
+    const out = await classifier(currentImageUrl, prompts);
+    const inferMs = Date.now() - inferStart;
+
+    const buckets = {};
+    out.forEach(item => {
+      const meta = promptMeta[item.label];
+      if (!meta) return;
+      if (!buckets[meta.label]) buckets[meta.label] = [];
+      buckets[meta.label].push({
+        prompt: meta.template.replace('{}', meta.label),
+        score: item.score
+      });
+    });
+
+    const aggregated = Object.entries(buckets).map(([label, rows]) => ({
+      label,
+      score: rows.reduce((a, b) => a + b.score, 0) / rows.length
+    })).sort((a, b) => b.score - a.score);
+    
+    // --- NORMALISATION ---
+    // CLIP returns raw cosine similarity scores, which often don't sum to 1.0 (100%).
+    // Sum the averaged scores and divide each by the total so the UI progress bars 
+    // accurately represent the confidence percentage (e.g., Dog = 99%).
+    const totalScore = aggregated.reduce((sum, item) => sum + item.score, 0);
+    if (totalScore > 0) {
+      aggregated.forEach(item => {
+        item.score = item.score / totalScore;
+      });
+    }
+
+    lastBuckets = buckets;
+    lastRawOutput = aggregated;
+    renderResults();
+
+    const loadSec = loadEndTime ? ((loadEndTime - loadStartTime) / 1000).toFixed(1) : '—';
+    metaEl.innerHTML = `
+      Model load: <strong>${loadSec}s</strong> &nbsp;·&nbsp;
+      Inference: <strong>${inferMs}ms</strong> &nbsp;·&nbsp;
+      Templates: <strong>${TEMPLATES.length}</strong> per label &nbsp;·&nbsp;
+      Total prompts: <strong>${prompts.length}</strong>
+    `;
+    metaEl.classList.add('visible');
+    statusEl.textContent = '';
+  } catch (e) {
+    statusEl.textContent = 'Error: ' + e.message;
+  } finally {
+    classifyBtn.disabled = false;
+    clearBtn.disabled = !currentImageUrl;
+  }
+});
