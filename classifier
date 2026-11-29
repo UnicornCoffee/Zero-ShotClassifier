@@ -1,25 +1,37 @@
-/* 
-  =========================================
-  STUDENT INFO
-  =========================================
-  Name: Isabelle OKeeffe
-  Student Number: 21731981
-  
-  =========================================
-  CREDITS & SOURCES
-  =========================================
-  - Platform & Base Structure: Ancient Brain "Recognise any image" demo and ml5 notes: https://humphryscomputing.com/ca318/practical.html, https://humphryscomputing.com/Notes/ref.ai.js.html#ml5 
-  - Model: CLIP ViT-B/32 (OpenAI) — https://github.com/openai/CLIP
-  - Model Weights: Xenova/clip-vit-base-patch32 on Hugging Face — https://huggingface.co/Xenova/clip-vit-base-patch32
-  - Library: Transformers.js (v3.0.2) — https://github.com/huggingface/transformers.js
-  - Tutorials/Docs: Transformers.js Zero-Shot Image Classification Docs — https://huggingface.co/docs/transformers.js
-  - Example Image: Unsplash (Jamie Street) — https://images.unsplash.com/photo-1543466835-00a7907e9de1
-  - Research: CLIP Paper (Radford et al., 2021) — https://arxiv.org/abs/2103.00020
-  - Prompt ensembling reference (IEEE): https://ieeexplore.ieee.org/document/11134497 ; WACV 2025 GPE paper: https://www.computer.org/csdl/proceedings-article/wacv/2025/108300f557/25KnuWTRFsc
-*/
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zero-Shot Image Classifier</title>
 
-// Webpage (Module) (r1) API
-const html = `
+  <!--
+    =========================================
+    STUDENT INFO
+    =========================================
+    Name: Isabelle OKeeffe
+    Student Number: 21731981
+
+    =========================================
+    CREDITS & SOURCES
+    =========================================
+    - Platform & Base Structure: Ancient Brain "Recognise any image" demo and ml5 notes:
+      https://humphryscomputing.com/ca318/practical.html,
+      https://humphryscomputing.com/Notes/ref.ai.js.html#ml5
+    - Model: CLIP ViT-B/32 (OpenAI) — https://github.com/openai/CLIP
+    - Model Weights: Xenova/clip-vit-base-patch32 on Hugging Face —
+      https://huggingface.co/Xenova/clip-vit-base-patch32
+    - Library: Transformers.js (v3.0.2) — https://github.com/huggingface/transformers.js
+    - Tutorials/Docs: Transformers.js Zero-Shot Image Classification Docs —
+      https://huggingface.co/docs/transformers.js
+    - Example Image: Unsplash (Jamie Street) —
+      https://images.unsplash.com/photo-1543466835-00a7907e9de1
+    - Research: CLIP Paper (Radford et al., 2021) — https://arxiv.org/abs/2103.00020
+    - Prompt ensembling reference (IEEE): https://ieeexplore.ieee.org/document/11134497 ;
+      WACV 2025 GPE paper:
+      https://www.computer.org/csdl/proceedings-article/wacv/2025/108300f557/25KnuWTRFsc
+  -->
+
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -199,16 +211,18 @@ const html = `
     }
     .meta.visible { display: block; }
   </style>
+</head>
+<body>
   <div class="card">
     <h1>Zero-Shot Image Classifier</h1>
     <p class="subtitle">Upload any image and type your own categories. CLIP ranks them using prompt ensembling—no training needed.</p>
-    
+
     <div class="drop-zone" id="dropZone">
-      <img id="preview" style="display:none;">
+      <img id="preview" style="display:none;" alt="Preview">
       <p id="dropText">Click to upload an image</p>
     </div>
     <input type="file" id="fileInput" accept="image/*" style="display:none;">
-    
+
     <input type="text" class="label-input" id="labels" placeholder="Enter categories, comma-separated">
     <label class="toggle-row">
       <input type="checkbox" id="showRaw">
@@ -219,7 +233,7 @@ const html = `
       <button id="clear" class="secondary" disabled>Clear</button>
       <button id="example" class="secondary">Load Example</button>
     </div>
-    
+
     <div class="progress-bar" id="progressBar">
       <div class="progress-fill" id="progressFill"></div>
     </div>
@@ -227,263 +241,272 @@ const html = `
     <div class="meta" id="meta"></div>
     <div id="results"></div>
   </div>
-`;
 
-document.body.innerHTML = html;
+  <script type="module">
+    import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2/dist/transformers.min.js';
 
-import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2';
+    env.allowLocalModels = false;
+    env.useBrowserCache = true;
 
-env.allowLocalModels = false;
-env.useBrowserCache = true;
+    // ==========================================
+    // 1. SETUP & CONSTANTS
+    // ==========================================
 
-// ==========================================
-// 1. SETUP & CONSTANTS
-// ==========================================
+    const fileInput = document.getElementById('fileInput');
+    const dropZone = document.getElementById('dropZone');
+    const dropText = document.getElementById('dropText');
+    const preview = document.getElementById('preview');
+    const labelsInput = document.getElementById('labels');
+    const classifyBtn = document.getElementById('classify');
+    const statusEl = document.getElementById('status');
+    const resultsEl = document.getElementById('results');
+    const progressBar = document.getElementById('progressBar');
+    const progressFill = document.getElementById('progressFill');
+    const metaEl = document.getElementById('meta');
+    const showRawEl = document.getElementById('showRaw');
+    const clearBtn = document.getElementById('clear');
+    const exampleBtn = document.getElementById('example');
 
-const fileInput = document.getElementById('fileInput');
-const dropZone = document.getElementById('dropZone');
-const dropText = document.getElementById('dropText');
-const preview = document.getElementById('preview');
-const labelsInput = document.getElementById('labels');
-const classifyBtn = document.getElementById('classify');
-const statusEl = document.getElementById('status');
-const resultsEl = document.getElementById('results');
-const progressBar = document.getElementById('progressBar');
-const progressFill = document.getElementById('progressFill');
-const metaEl = document.getElementById('meta');
-const showRawEl = document.getElementById('showRaw');
-const clearBtn = document.getElementById('clear');
-const exampleBtn = document.getElementById('example');
+    let classifier;
+    let currentImageUrl = null;
+    let loadStartTime = Date.now();
+    let loadEndTime = null;
+    let lastRawOutput = null;
+    let lastBuckets = null;
 
-let classifier;
-let currentImageUrl = null;
-let loadStartTime = Date.now();
-let loadEndTime = null;
-let lastRawOutput = null;
-let lastBuckets = null;
+    const TEMPLATES = [
+      "a photo of a {}",
+      "a photo of the {}",
+      "a blurry photo of a {}",
+      "a close-up photo of a {}"
+    ];
 
-const TEMPLATES = [
-  "a photo of a {}",
-  "a photo of the {}",
-  "a blurry photo of a {}",
-  "a close-up photo of a {}"
-];
-// ==========================================
-// 2. MODEL LOADING
-// ==========================================
-pipeline('zero-shot-image-classification', 'Xenova/clip-vit-base-patch32', {
-  progress_callback: (p) => {
-    if (p.status === 'progress') {
-      progressBar.style.display = 'block';
-        // Use nullish coalescing (?? 0) because p.progress is undefined 
-        // when the download reaches the 'done' status, which previously broke the UI.
-      const pct = Math.round(p.progress ?? 0);
-      progressFill.style.width = pct + '%';
-      statusEl.textContent = `Downloading model: ${pct}%`;
-    }
-  }
-}).then(pipe => {
-  classifier = pipe;
-  loadEndTime = Date.now();
-  progressBar.style.display = 'none';
-  statusEl.textContent = 'Model ready. Upload an image or use the example.';
-  classifyBtn.disabled = false;
-  
-  // Auto-load the example on first run so it's ready to go
-  loadExample();
-}).catch(err => {
-  statusEl.textContent = 'Error loading model: ' + err.message;
-});
-// ==========================================
-// 3. IMAGE HANDLING (UPLOAD & CLEAR)
-// ==========================================
-function handleFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
-  currentImageUrl = URL.createObjectURL(file);
-  preview.src = currentImageUrl;
-  preview.style.display = 'block';
-  dropText.style.display = 'none';
-  dropZone.classList.add('has-image');
-  resultsEl.innerHTML = '';
-  metaEl.classList.remove('visible');
-  lastRawOutput = null;
-  lastBuckets = null;
-  clearBtn.disabled = false;
-}
+    // ==========================================
+    // 2. MODEL LOADING
+    // ==========================================
+    pipeline('zero-shot-image-classification', 'Xenova/clip-vit-base-patch32', {
+      progress_callback: (p) => {
+        if (p.status === 'progress') {
+          progressBar.style.display = 'block';
+          // Use nullish coalescing (?? 0) because p.progress is undefined
+          // when the download reaches the 'done' status, which previously broke the UI.
+          const pct = Math.round(p.progress ?? 0);
+          progressFill.style.width = pct + '%';
+          statusEl.textContent = `Downloading model: ${pct}%`;
+        }
+      }
+    }).then(pipe => {
+      classifier = pipe;
+      loadEndTime = Date.now();
+      progressBar.style.display = 'none';
+      statusEl.textContent = 'Model ready. Upload an image or use the example.';
+      classifyBtn.disabled = false;
 
-function loadExample() {
-  // Load a CORS-friendly image from Unsplash (a cute dog)
-  const exampleUrl = "https://images.unsplash.com/photo-1543466835-00a7907e9de1?q=80&w=800&auto=format&fit=crop";
-  
-  if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
-  currentImageUrl = exampleUrl; // For the example, this just uses the URL directly
-  
-  preview.src = exampleUrl;
-  preview.style.display = 'block';
-  dropText.style.display = 'none';
-  dropZone.classList.add('has-image');
-  
-  labelsInput.value = "dog, cat, car, tree";
-  
-  resultsEl.innerHTML = '';
-  metaEl.classList.remove('visible');
-  lastRawOutput = null;
-  lastBuckets = null;
-  
-  clearBtn.disabled = false;
-  classifyBtn.disabled = false;
-}
-
-function renderResults() {
-  if (!lastRawOutput) return;
-  const showRaw = showRawEl.checked;
-
-  resultsEl.innerHTML = lastRawOutput.map(item => {
-    const pct = (item.score * 100).toFixed(1);
-    let rawHtml = '';
-    if (showRaw && lastBuckets && lastBuckets[item.label]) {
-      rawHtml = `<div class="raw-scores">${
-        lastBuckets[item.label].map(r =>
-          `<div class="raw-row">
-            <span class="raw-prompt">${r.prompt}</span>
-            <span class="raw-val">${(r.score * 100).toFixed(1)}%</span>
-          </div>`
-        ).join('')
-      }</div>`;
-    }
-    return `<div class="result-item">
-      <div class="result-bar" style="width:${pct}%"></div>
-      <div class="result-content">
-        <span class="result-label">${item.label}</span>
-        <span class="result-score">${pct}%</span>
-      </div>
-      ${rawHtml}
-    </div>`;
-  }).join('');
-}
-
-showRawEl.addEventListener('change', renderResults);
-
-function clearAll() {
-    // Prevent memory leaks: revoke the blob URL created by URL.createObjectURL() 
-    // so the browser can free the image data from memory.
-  if (currentImageUrl && currentImageUrl.startsWith('blob:')) {
-    URL.revokeObjectURL(currentImageUrl);
-  }
-  currentImageUrl = null;
-  preview.src = '';
-  preview.style.display = 'none';
-  dropText.style.display = 'block';
-  dropZone.classList.remove('has-image');
-  fileInput.value = '';
-  resultsEl.innerHTML = '';
-  metaEl.classList.remove('visible');
-  lastRawOutput = null;
-  lastBuckets = null;
-  showRawEl.checked = false;
-  clearBtn.disabled = true;
-  labelsInput.value = '';
-  statusEl.textContent = classifier ? 'Model ready. Upload an image or use the example.' : 'Loading CLIP model... (first run only)';
-}
-
-clearBtn.addEventListener('click', clearAll);
-exampleBtn.addEventListener('click', loadExample);
-// ==========================================
-// 4. EVENT LISTENERS
-// ==========================================
-dropZone.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => handleFile(fileInput.files[0]));
-dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = '#60a5fa'; });
-dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#475569'; });
-dropZone.addEventListener('drop', (e) => {
-  e.preventDefault();
-  dropZone.style.borderColor = '#475569';
-  handleFile(e.dataTransfer.files[0]);
-});
-// ==========================================
-// 5. CORE CLASSIFICATION LOGIC
-// ==========================================
-classifyBtn.addEventListener('click', async () => {
-  if (!currentImageUrl || !classifier) return;
-
-  const rawLabels = labelsInput.value.split(',').map(s => s.trim()).filter(Boolean);
-  if (rawLabels.length < 2) {
-    statusEl.textContent = 'Please enter at least 2 categories.';
-    return;
-  }
-
-  classifyBtn.disabled = true;
-  clearBtn.disabled = true;
-  statusEl.textContent = 'Classifying...';
-  resultsEl.innerHTML = '';
-  metaEl.classList.remove('visible');
-  lastRawOutput = null;
-  lastBuckets = null;
-
-// --- PROMPT ENSEMBLING ---
-// Instead of just asking "is this a dog?", generate 4 different phrasing templates 
-// for every label. This mimics the techniques from the original CLIP paper to make 
-// the zero-shot classification much more robust.
-  try {
-    const prompts = [];
-    const promptMeta = {};
-    rawLabels.forEach(label => {
-      TEMPLATES.forEach(t => {
-        const p = t.replace('{}', label);
-        prompts.push(p);
-        promptMeta[p] = { label, template: t };
-      });
+      // Auto-load the example on first run so it's ready to go
+      loadExample();
+    }).catch(err => {
+      statusEl.textContent = 'Error loading model: ' + err.message;
     });
 
-    const inferStart = Date.now();
-    const out = await classifier(currentImageUrl, prompts);
-    const inferMs = Date.now() - inferStart;
-
-    const buckets = {};
-    out.forEach(item => {
-      const meta = promptMeta[item.label];
-      if (!meta) return;
-      if (!buckets[meta.label]) buckets[meta.label] = [];
-      buckets[meta.label].push({
-        prompt: meta.template.replace('{}', meta.label),
-        score: item.score
-      });
-    });
-
-    const aggregated = Object.entries(buckets).map(([label, rows]) => ({
-      label,
-      score: rows.reduce((a, b) => a + b.score, 0) / rows.length
-    })).sort((a, b) => b.score - a.score);
-    
-    // --- NORMALISATION ---
-    // CLIP returns raw cosine similarity scores, which often don't sum to 1.0 (100%).
-    // Sum the averaged scores and divide each by the total so the UI progress bars 
-    // accurately represent the confidence percentage (e.g., Dog = 99%).
-    const totalScore = aggregated.reduce((sum, item) => sum + item.score, 0);
-    if (totalScore > 0) {
-      aggregated.forEach(item => {
-        item.score = item.score / totalScore;
-      });
+    // ==========================================
+    // 3. IMAGE HANDLING (UPLOAD & CLEAR)
+    // ==========================================
+    function handleFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      if (currentImageUrl && currentImageUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(currentImageUrl);
+      }
+      currentImageUrl = URL.createObjectURL(file);
+      preview.src = currentImageUrl;
+      preview.style.display = 'block';
+      dropText.style.display = 'none';
+      dropZone.classList.add('has-image');
+      resultsEl.innerHTML = '';
+      metaEl.classList.remove('visible');
+      lastRawOutput = null;
+      lastBuckets = null;
+      clearBtn.disabled = false;
     }
 
-    lastBuckets = buckets;
-    lastRawOutput = aggregated;
-    renderResults();
+    function loadExample() {
+      // Load a CORS-friendly image from Unsplash (a cute dog)
+      const exampleUrl = "https://images.unsplash.com/photo-1543466835-00a7907e9de1?q=80&w=800&auto=format&fit=crop";
 
-    const loadSec = loadEndTime ? ((loadEndTime - loadStartTime) / 1000).toFixed(1) : '—';
-    metaEl.innerHTML = `
-      Model load: <strong>${loadSec}s</strong> &nbsp;·&nbsp;
-      Inference: <strong>${inferMs}ms</strong> &nbsp;·&nbsp;
-      Templates: <strong>${TEMPLATES.length}</strong> per label &nbsp;·&nbsp;
-      Total prompts: <strong>${prompts.length}</strong>
-    `;
-    metaEl.classList.add('visible');
-    statusEl.textContent = '';
-  } catch (e) {
-    statusEl.textContent = 'Error: ' + e.message;
-  } finally {
-    classifyBtn.disabled = false;
-    clearBtn.disabled = !currentImageUrl;
-  }
-});
+      if (currentImageUrl && currentImageUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(currentImageUrl);
+      }
+      currentImageUrl = exampleUrl;
+
+      preview.src = exampleUrl;
+      preview.style.display = 'block';
+      dropText.style.display = 'none';
+      dropZone.classList.add('has-image');
+
+      labelsInput.value = "dog, cat, car, tree";
+
+      resultsEl.innerHTML = '';
+      metaEl.classList.remove('visible');
+      lastRawOutput = null;
+      lastBuckets = null;
+
+      clearBtn.disabled = false;
+      classifyBtn.disabled = false;
+    }
+
+    function renderResults() {
+      if (!lastRawOutput) return;
+      const showRaw = showRawEl.checked;
+
+      resultsEl.innerHTML = lastRawOutput.map(item => {
+        const pct = (item.score * 100).toFixed(1);
+        let rawHtml = '';
+        if (showRaw && lastBuckets && lastBuckets[item.label]) {
+          rawHtml = `<div class="raw-scores">${
+            lastBuckets[item.label].map(r =>
+              `<div class="raw-row">
+                <span class="raw-prompt">${r.prompt}</span>
+                <span class="raw-val">${(r.score * 100).toFixed(1)}%</span>
+              </div>`
+            ).join('')
+          }</div>`;
+        }
+        return `<div class="result-item">
+          <div class="result-bar" style="width:${pct}%"></div>
+          <div class="result-content">
+            <span class="result-label">${item.label}</span>
+            <span class="result-score">${pct}%</span>
+          </div>
+          ${rawHtml}
+        </div>`;
+      }).join('');
+    }
+
+    showRawEl.addEventListener('change', renderResults);
+
+    function clearAll() {
+      // Prevent memory leaks: revoke the blob URL created by URL.createObjectURL()
+      // so the browser can free the image data from memory.
+      if (currentImageUrl && currentImageUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(currentImageUrl);
+      }
+      currentImageUrl = null;
+      preview.src = '';
+      preview.style.display = 'none';
+      dropText.style.display = 'block';
+      dropZone.classList.remove('has-image');
+      fileInput.value = '';
+      resultsEl.innerHTML = '';
+      metaEl.classList.remove('visible');
+      lastRawOutput = null;
+      lastBuckets = null;
+      showRawEl.checked = false;
+      clearBtn.disabled = true;
+      labelsInput.value = '';
+      statusEl.textContent = classifier ? 'Model ready. Upload an image or use the example.' : 'Loading CLIP model... (first run only)';
+    }
+
+    clearBtn.addEventListener('click', clearAll);
+    exampleBtn.addEventListener('click', loadExample);
+
+    // ==========================================
+    // 4. EVENT LISTENERS
+    // ==========================================
+    dropZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => handleFile(fileInput.files[0]));
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = '#60a5fa'; });
+    dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#475569'; });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.style.borderColor = '#475569';
+      handleFile(e.dataTransfer.files[0]);
+    });
+
+    // ==========================================
+    // 5. CORE CLASSIFICATION LOGIC
+    // ==========================================
+    classifyBtn.addEventListener('click', async () => {
+      if (!currentImageUrl || !classifier) return;
+
+      const rawLabels = labelsInput.value.split(',').map(s => s.trim()).filter(Boolean);
+      if (rawLabels.length < 2) {
+        statusEl.textContent = 'Please enter at least 2 categories.';
+        return;
+      }
+
+      classifyBtn.disabled = true;
+      clearBtn.disabled = true;
+      statusEl.textContent = 'Classifying...';
+      resultsEl.innerHTML = '';
+      metaEl.classList.remove('visible');
+      lastRawOutput = null;
+      lastBuckets = null;
+
+      // --- PROMPT ENSEMBLING ---
+      // Instead of just asking "is this a dog?", generate 4 different phrasing templates
+      // for every label. This mimics the techniques from the original CLIP paper to make
+      // the zero-shot classification much more robust.
+      try {
+        const prompts = [];
+        const promptMeta = {};
+        rawLabels.forEach(label => {
+          TEMPLATES.forEach(t => {
+            const p = t.replace('{}', label);
+            prompts.push(p);
+            promptMeta[p] = { label, template: t };
+          });
+        });
+
+        const inferStart = Date.now();
+        const out = await classifier(currentImageUrl, prompts);
+        const inferMs = Date.now() - inferStart;
+
+        const buckets = {};
+        out.forEach(item => {
+          const meta = promptMeta[item.label];
+          if (!meta) return;
+          if (!buckets[meta.label]) buckets[meta.label] = [];
+          buckets[meta.label].push({
+            prompt: meta.template.replace('{}', meta.label),
+            score: item.score
+          });
+        });
+
+        const aggregated = Object.entries(buckets).map(([label, rows]) => ({
+          label,
+          score: rows.reduce((a, b) => a + b.score, 0) / rows.length
+        })).sort((a, b) => b.score - a.score);
+
+        // --- NORMALISATION ---
+        // CLIP returns raw cosine similarity scores, which often don't sum to 1.0 (100%).
+        // Sum the averaged scores and divide each by the total so the UI progress bars
+        // accurately represent the confidence percentage (e.g., Dog = 99%).
+        const totalScore = aggregated.reduce((sum, item) => sum + item.score, 0);
+        if (totalScore > 0) {
+          aggregated.forEach(item => {
+            item.score = item.score / totalScore;
+          });
+        }
+
+        lastBuckets = buckets;
+        lastRawOutput = aggregated;
+        renderResults();
+
+        const loadSec = loadEndTime ? ((loadEndTime - loadStartTime) / 1000).toFixed(1) : '—';
+        metaEl.innerHTML = `
+          Model load: <strong>${loadSec}s</strong> &nbsp;·&nbsp;
+          Inference: <strong>${inferMs}ms</strong> &nbsp;·&nbsp;
+          Templates: <strong>${TEMPLATES.length}</strong> per label &nbsp;·&nbsp;
+          Total prompts: <strong>${prompts.length}</strong>
+        `;
+        metaEl.classList.add('visible');
+        statusEl.textContent = '';
+      } catch (e) {
+        statusEl.textContent = 'Error: ' + e.message;
+      } finally {
+        classifyBtn.disabled = false;
+        clearBtn.disabled = !currentImageUrl;
+      }
+    });
+  </script>
+</body>
+</html>
